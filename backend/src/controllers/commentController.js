@@ -6,15 +6,17 @@ const getCommentById = require("../services/commentService");
 
 const createActivity = require("../services/activityService");
 
-const Activity = require("../models/Activity");
-
 const { createNotification } = require("../services/notificationService");
 
 const NOTIFICATION_TYPES = require("../constants/notificationTypes");
 
+const commentEvents = require("../socket/events/commentEvents");
+
 exports.createComment =
     asyncHandler(async (req, res) => {
         const { content, mentions } = req.body;
+
+        const io = req.app.get("io");
 
         const comment =
             await Comment.create({
@@ -44,7 +46,8 @@ exports.createComment =
                 metadata: {
                     taskTitle: req.task.title,
                     taskId: req.task._id
-                }
+                },
+                req,
             });
         }
 
@@ -52,6 +55,11 @@ exports.createComment =
             comment,
             req.user._id,
         );
+
+        commentEvents.emitCommentCreated(
+            io,
+            comment
+        )
 
         const populatedComment =
             await getCommentById(
@@ -119,6 +127,8 @@ exports.updateComment =
 
         const { content, mentions = [] } = req.body;
 
+        const io = req.app.get("io");
+
         const oldMentions = req.comment.mentions || [];
         const newMentions = mentions || [];
 
@@ -150,7 +160,7 @@ exports.updateComment =
             });
         }
 
-        const metadata = {};
+        let metadata = {};
 
         // Content changed
         if (contentChanged) {
@@ -212,10 +222,11 @@ exports.updateComment =
                 metadata: {
                     taskTitle: req.task.title,
                     taskId: req.task._id
-                }
+                },
+
+                req,
             });
         }
-
 
         await createActivity.logCommentUpdated(
             req.comment,
@@ -223,6 +234,10 @@ exports.updateComment =
             metadata
         );
 
+        commentEvents.emitCommentUpdated(
+            io,
+            req.comment
+        )
 
         const populatedComment =
             await getCommentById(
@@ -260,6 +275,8 @@ exports.deleteComment =
 
         const comment = req.comment;
 
+        const io = req.app.get("io");
+
         comment.archived = true;
 
         await comment.save(); // save/change in mongoose memory then mongoose check with DB document if not same or capture updates so update in DB
@@ -268,6 +285,11 @@ exports.deleteComment =
             comment,
             req.user._id
         );
+
+        commentEvents.emitCommentDeleted(
+            io,
+            comment
+        )
 
         res.status(200).json({
             success: true,

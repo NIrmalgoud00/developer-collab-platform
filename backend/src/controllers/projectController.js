@@ -18,6 +18,9 @@ exports.createProject =
     const { name, description } =
       req.body;
 
+    const io = req.app.get("io");
+
+
     const project =
       await Project.create({
         organization: req.organization._id,
@@ -56,6 +59,14 @@ exports.createProject =
       project,
       req.user._id
     )
+
+    io.to(`user:${recipient}`).emit(
+      "notification:new",
+      {
+        notification,
+      }
+    );
+
 
     const populatedProject =
       await getProjectById(

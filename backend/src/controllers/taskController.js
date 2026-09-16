@@ -1,26 +1,12 @@
-const Project = require("../models/Project");
-
-const Organization = require("../models/Organization");
-
 const asyncHandler = require("../utils/asyncHandler");
 
 const ApiError = require("../utils/ApiError");
 
-const getProjectById = require("../services/projectService");
-
 const getTaskById = require("../services/taskService");
-
-const getUserById = require("../services/userService");
 
 const createActivity = require("../services/activityService");
 
-const { ACTIVITY_ACTIONS } = require("../constants/activityActions");
-
-const { default: mongoose } = require("mongoose");
-
 const Task = require("../models/Task");
-
-const Activity = require("../models/Activity");
 
 const { baseGetActivities } = require("../services/baseGetActivities");
 
@@ -28,7 +14,10 @@ const User = require("../models/User");
 
 const { createNotification } = require("../services/notificationService");
 
-const NOTIFICATION_TYPES = require("../constants/notificationTypes")
+const NOTIFICATION_TYPES = require("../constants/notificationTypes");
+
+const taskEvents =
+    require("../socket/events/taskEvents");
 
 exports.createTask =
     asyncHandler(async (req, res) => {
@@ -38,6 +27,8 @@ exports.createTask =
                 project: req.project._id,
                 status: "todo"
             });
+
+        const io = req.app.get("io");
 
         const { title, description, status, priority, assignee, dueDate, labels } = req.body;
 
@@ -72,6 +63,11 @@ exports.createTask =
         await createActivity.logTaskCreated(
             task,
             req.user._id,
+        );
+
+        taskEvents.emitTaskCreated(
+            io,
+            task
         );
 
         const populatedTask =
@@ -202,6 +198,8 @@ exports.updateTask =
         const task = req.task;
         const metadata = {};
 
+        const io = req.app.get("io");
+
         Object.keys(req.body).forEach((key) => {
             const oldValue = task[key];
             const newValue = req.body[key];
@@ -272,6 +270,11 @@ exports.updateTask =
             metadata
         );
 
+        taskEvents.emitTaskUpdated(
+            io,
+            task
+        );
+
         const populateTask =
             await getTaskById(
                 req.task._id,
@@ -307,6 +310,8 @@ exports.deleteTask =
 
         const task = req.task;
 
+        const io = req.app.get("io");
+
         task.archived = true;
 
         await task.save(); // save/change in mongoose memory then mongoose check with DB document if not same or capture updates so update in DB
@@ -314,6 +319,11 @@ exports.deleteTask =
         await createActivity.logTaskDeleted(
             task,
             req.user._id
+        );
+
+        taskEvents.emitTaskDeleted(
+            io,
+            task,
         );
 
         res.status(200).json({
@@ -324,13 +334,14 @@ exports.deleteTask =
 
 exports.assignTask =
     asyncHandler(async (req, res) => {
-
         // const task = req.task;
         const { email } = req.body
 
-        const user = await User.findOne({ email });
+        const io = req.app.get("io");
 
-        if (!user) {
+        const assignedUser = await User.findOne({ email });
+
+        if (!assignedUser) {
             throw new ApiError(
                 404,
                 "User not found"
@@ -339,7 +350,7 @@ exports.assignTask =
 
         const member =
             req.organization.members.find(
-                (member) => member.user.equals(user._id)
+                (member) => member.user.equals(assignedUser._id)
             );
 
         if (!member) {
@@ -351,28 +362,9 @@ exports.assignTask =
 
         const previousAssignee = req.task.assignee;
 
-        req.task.assignee = user._id;
+        req.task.assignee = assignedUser._id;
+
         await req.task.save();
-
-
-        console.log("recipient:", user._id,
-
-            "organization:", req.task.organization,
-
-            "type:", NOTIFICATION_TYPES.TASK_ASSIGNED,
-
-            "actor:", req.user._id,
-
-            "entityType: ", "Task",
-
-            "entityId: ", req.task._id,
-
-            "metadata: ", "{",
-            "taskTitle: ", req.task.title,
-            "projectId: ", req.task.project,
-            "}"
-        );
-
 
         await createNotification({
             recipient: user._id,
@@ -391,7 +383,14 @@ exports.assignTask =
                 taskTitle: req.task.title,
                 projectId: req.task.project,
             },
+
+            req,
         });
+
+        taskEvents.emitTaskAssigned(
+            io,
+            req.task,
+        )
 
         await createActivity.logTaskAssigned(
             req.task,
@@ -418,6 +417,8 @@ exports.moveTask =
     asyncHandler(async (req, res) => {
 
         const { status, position } = req.body;
+
+        const io = req.app.get("io");
 
         let metadata = {};
 
@@ -462,6 +463,11 @@ exports.moveTask =
             req.user._id,
             metadata
         );
+
+        taskEvents.emitTaskMoved(
+            io,
+            task
+        )
 
         res.status(200).json({
             success: true,

@@ -10,8 +10,9 @@ const createNotification = async ({
     entityType,
     entityId,
     metadata = {},
+    req,
 }) => {
-    return Notification.create({
+    const notification = Notification.create({
         recipient,
         organization,
         type,
@@ -20,6 +21,17 @@ const createNotification = async ({
         entityId,
         metadata,
     });
+
+    const io = req.app.get("io");
+
+    io.to(`user:${recipient}`).emit(
+        "notification:new",
+        {
+            notification,
+        }
+    );
+
+    return notification;
 };
 
 const getNotifications = async (filter, page = 1, limit = 20) => {

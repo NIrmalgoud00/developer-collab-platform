@@ -207,6 +207,8 @@ exports.inviteMember =
         organizationName: req.organization.name,
         role: role,
       },
+
+      req,
     });
 
     await req.organization.save();
